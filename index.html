@@ -1,0 +1,240 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="theme-color" content="#0b1c2c">
+<title>Gage Block Checker</title>
+<style>
+  :root {
+    --bg: #0b1c2c;
+    --card: #13293d;
+    --card2: #1a3550;
+    --line: #2a4a66;
+    --text: #e8f1f8;
+    --muted: #9bb3c7;
+    --accent: #3db8ff;
+    --good: #2ecc71;
+    --bad: #e74c3c;
+    --warn: #f0b429;
+    --input: #0e2436;
+  }
+  * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+  html, body { margin: 0; padding: 0; background: var(--bg); color: var(--text); font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif; }
+  body { padding: 16px 14px 40px; max-width: 520px; margin: 0 auto; }
+  h1 { font-size: 20px; margin: 4px 0 2px; }
+  .sub { color: var(--muted); font-size: 12px; margin-bottom: 14px; }
+  .card { background: var(--card); border: 1px solid var(--line); border-radius: 14px; padding: 14px; margin-bottom: 12px; }
+  label { display: block; font-size: 12px; color: var(--muted); margin: 8px 0 4px; }
+  input, select, button {
+    width: 100%; font-size: 16px; border-radius: 10px; border: 1px solid var(--line);
+    padding: 12px; background: var(--input); color: var(--text);
+  }
+  select { appearance: none; }
+  .row { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+  .chips { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 8px; }
+  .chip {
+    background: var(--card2); border: 1px solid var(--line); color: var(--text);
+    border-radius: 999px; padding: 6px 10px; font-size: 13px; cursor: pointer;
+  }
+  .chip.active { background: var(--accent); color: #062033; border-color: var(--accent); font-weight: 700; }
+  .btn {
+    background: var(--accent); color: #062033; font-weight: 700; border: 0;
+    margin-top: 12px; cursor: pointer;
+  }
+  .btn.secondary { background: var(--card2); color: var(--text); border: 1px solid var(--line); }
+  .result { display: none; }
+  .result.show { display: block; }
+  .verdict { font-size: 18px; font-weight: 800; padding: 10px 12px; border-radius: 10px; text-align: center; margin-bottom: 10px; }
+  .verdict.good { background: rgba(46,204,113,.15); color: var(--good); }
+  .verdict.bad { background: rgba(231,76,60,.15); color: var(--bad); }
+  .kv { display: grid; grid-template-columns: 1fr auto; gap: 6px 10px; font-size: 14px; }
+  .kv span:nth-child(odd) { color: var(--muted); }
+  .kv span:nth-child(even) { text-align: right; font-variant-numeric: tabular-nums; }
+  .note { font-size: 12px; color: var(--muted); margin-top: 10px; line-height: 1.35; }
+  table { width: 100%; border-collapse: collapse; font-size: 12px; }
+  th, td { text-align: left; padding: 6px 4px; border-bottom: 1px solid var(--line); }
+  th { color: var(--muted); font-weight: 600; }
+  .pass { color: var(--good); font-weight: 700; }
+  .fail { color: var(--bad); font-weight: 700; }
+  .tiny { font-size: 11px; color: var(--muted); }
+</style>
+</head>
+<body>
+  <h1>Gage Block Checker</h1>
+  <div class="sub">Starrett-Webber square steel · Grade B89.0 · Cert 26-74313-A · Cal 8/4/2026</div>
+
+  <div class="card">
+    <label>Pick a certified block</label>
+    <select id="block"></select>
+    <div class="chips" id="sizeChips"></div>
+
+    <div class="row">
+      <div>
+        <label>Caliper reading (in)</label>
+        <input id="measured" inputmode="decimal" placeholder="0.0502">
+      </div>
+      <div>
+        <label>Shop screen ± (in)</label>
+        <input id="screen" inputmode="decimal" value="0.0010">
+      </div>
+    </div>
+    <button class="btn" id="go">Check this reading</button>
+    <button class="btn secondary" id="clearOne">Clear last</button>
+  </div>
+
+  <div class="card result" id="result">
+    <div class="verdict" id="verdict"></div>
+    <div class="kv" id="kv"></div>
+    <div class="note" id="note"></div>
+  </div>
+
+  <div class="card">
+    <label>Session log</label>
+    <table>
+      <thead>
+        <tr><th>Block</th><th>Read</th><th>Dev</th><th>Shop</th></tr>
+      </thead>
+      <tbody id="log"></tbody>
+    </table>
+    <button class="btn secondary" id="clearLog">Clear log</button>
+    <div class="tiny" style="margin-top:8px">A caliper cannot certify Grade 0 (±6 µin). This only checks that you have the right, undamaged block.</div>
+  </div>
+
+<script>
+const BLOCKS = [
+  { id:"0.010 R1F001", size:0.010, etch:"R1F001", refUin:4,  calc:0.010004 },
+  { id:"0.010 R1F002", size:0.010, etch:"R1F002", refUin:6,  calc:0.010006 },
+  { id:"0.030 R1F001", size:0.030, etch:"R1F001", refUin:1,  calc:0.030001 },
+  { id:"0.030 R1F002", size:0.030, etch:"R1F002", refUin:2,  calc:0.030002 },
+  { id:"0.040 R1F001", size:0.040, etch:"R1F001", refUin:2,  calc:0.040002 },
+  { id:"0.040 R1F002", size:0.040, etch:"R1F002", refUin:5,  calc:0.040005 },
+  { id:"0.040 R1F003", size:0.040, etch:"R1F003", refUin:4,  calc:0.040004 },
+  { id:"0.040 R1F004", size:0.040, etch:"R1F004", refUin:3,  calc:0.040003 },
+  { id:"0.050 R1F001", size:0.050, etch:"R1F001", refUin:1,  calc:0.050001 },
+  { id:"0.050 R1F002", size:0.050, etch:"R1F002", refUin:1,  calc:0.050001 },
+  { id:"0.050 R1F003", size:0.050, etch:"R1F003", refUin:2,  calc:0.050002 },
+  { id:"0.050 R1F004", size:0.050, etch:"R1F004", refUin:1,  calc:0.050001 },
+  { id:"0.050 R1F005", size:0.050, etch:"R1F005", refUin:0,  calc:0.050000 },
+  { id:"0.050 R1F006", size:0.050, etch:"R1F006", refUin:3,  calc:0.050003 },
+  { id:"0.050 R1F007", size:0.050, etch:"R1F007", refUin:0,  calc:0.050000 },
+  { id:"0.050 R1F008", size:0.050, etch:"R1F008", refUin:0,  calc:0.050000 },
+];
+const GRADE0 = 6; // ± µin
+
+const sel = document.getElementById("block");
+const chips = document.getElementById("sizeChips");
+const measuredEl = document.getElementById("measured");
+const screenEl = document.getElementById("screen");
+const result = document.getElementById("result");
+const verdictEl = document.getElementById("verdict");
+const kv = document.getElementById("kv");
+const note = document.getElementById("note");
+const logEl = document.getElementById("log");
+
+function fmt(n, d=6){ return Number(n).toFixed(d); }
+function parseIn(s){
+  if (s == null) return NaN;
+  s = String(s).trim().replace(/["']/g,"");
+  if (!s) return NaN;
+  if (s.startsWith(".")) s = "0"+s;
+  return Number(s);
+}
+
+BLOCKS.forEach((b,i)=>{
+  const o = document.createElement("option");
+  o.value = i;
+  o.textContent = `${b.size.toFixed(3)}  ${b.etch}  (cert ${fmt(b.calc,6)})`;
+  sel.appendChild(o);
+});
+
+[0.010, 0.030, 0.040, 0.050].forEach(sz=>{
+  const c = document.createElement("button");
+  c.type = "button";
+  c.className = "chip";
+  c.textContent = sz.toFixed(3);
+  c.onclick = () => {
+    const idx = BLOCKS.findIndex(b => b.size === sz);
+    sel.value = idx;
+    document.querySelectorAll(".chip").forEach(x=>x.classList.remove("active"));
+    c.classList.add("active");
+    measuredEl.focus();
+  };
+  chips.appendChild(c);
+});
+
+function currentBlock(){ return BLOCKS[Number(sel.value)] || BLOCKS[0]; }
+
+function check(){
+  const b = currentBlock();
+  const m = parseIn(measuredEl.value);
+  const screen = parseIn(screenEl.value);
+  if (!Number.isFinite(m)) { measuredEl.focus(); return; }
+  if (!Number.isFinite(screen) || screen <= 0) { screenEl.focus(); return; }
+
+  const dev = m - b.calc;
+  const uin = dev * 1e6;
+  const shopMin = b.calc - screen;
+  const shopMax = b.calc + screen;
+  const shopOk = m >= shopMin && m <= shopMax;
+  const officialMin = b.calc - GRADE0/1e6;
+  const officialMax = b.calc + GRADE0/1e6;
+
+  verdictEl.className = "verdict " + (shopOk ? "good" : "bad");
+  verdictEl.textContent = shopOk
+    ? "IN SHOP RANGE — right block, not grossly damaged"
+    : "OUT OF SHOP RANGE — reclean, rezero, remasure";
+
+  kv.innerHTML = `
+    <span>Block</span><span>${b.size.toFixed(3)} ${b.etch}</span>
+    <span>Certified size</span><span>${fmt(b.calc,6)} in</span>
+    <span>Cert Ref Pt</span><span>${b.refUin >= 0 ? "+" : ""}${b.refUin} µin</span>
+    <span>Your caliper</span><span>${fmt(m,4)} in</span>
+    <span>Deviation</span><span>${dev >= 0 ? "+" : ""}${fmt(dev,6)} in</span>
+    <span>Deviation</span><span>${uin >= 0 ? "+" : ""}${Math.round(uin)} µin</span>
+    <span>Shop window</span><span>${fmt(shopMin,4)} to ${fmt(shopMax,4)}</span>
+    <span>Official Grade 0</span><span>${fmt(officialMin,6)} to ${fmt(officialMax,6)}</span>
+  `;
+  note.textContent = shopOk
+    ? `Caliper error is expected to be hundreds of µin. Official Grade 0 is only ±${GRADE0} µin. Do not reject this block from the caliper reading.`
+    : `Difference is ${Math.abs(uin).toFixed(0)} µin vs certified. Reclean jaws and both faces, rezero, take the minimum rocking reading 3 times. If still off by more than the shop screen, wrong block, damaged block, or caliper problem.`;
+
+  result.classList.add("show");
+
+  const tr = document.createElement("tr");
+  tr.innerHTML = `<td>${b.size.toFixed(3)} ${b.etch}</td><td>${fmt(m,4)}</td><td>${uin>=0?"+":""}${Math.round(uin)}</td><td class="${shopOk?"pass":"fail"}">${shopOk?"IN":"OUT"}</td>`;
+  logEl.prepend(tr);
+
+  const log = JSON.parse(localStorage.getItem("gb-log") || "[]");
+  log.unshift({ id:b.id, m, dev, uin:Math.round(uin), shopOk, t:Date.now() });
+  localStorage.setItem("gb-log", JSON.stringify(log.slice(0,200)));
+}
+
+function loadLog(){
+  const log = JSON.parse(localStorage.getItem("gb-log") || "[]");
+  logEl.innerHTML = "";
+  log.forEach(r=>{
+    const tr = document.createElement("tr");
+    tr.innerHTML = `<td>${r.id}</td><td>${fmt(r.m,4)}</td><td>${r.uin>=0?"+":""}${r.uin}</td><td class="${r.shopOk?"pass":"fail"}">${r.shopOk?"IN":"OUT"}</td>`;
+    logEl.appendChild(tr);
+  });
+}
+
+document.getElementById("go").onclick = check;
+measuredEl.addEventListener("keydown", e => { if (e.key === "Enter") check(); });
+document.getElementById("clearOne").onclick = () => {
+  if (logEl.firstChild) logEl.removeChild(logEl.firstChild);
+  const log = JSON.parse(localStorage.getItem("gb-log") || "[]");
+  log.shift();
+  localStorage.setItem("gb-log", JSON.stringify(log));
+};
+document.getElementById("clearLog").onclick = () => {
+  localStorage.removeItem("gb-log");
+  logEl.innerHTML = "";
+};
+loadLog();
+</script>
+</body>
+</html>
